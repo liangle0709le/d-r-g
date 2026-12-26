@@ -6,11 +6,11 @@
     <meta name="theme-color" content="#ffffff" />
     <meta
       name="description"
-      content="双脊温室参数化三维交互演示：黑色袋式栽培生姜、3,392 袋一袋一株、密植种植区、遮阳网、防虫网、顶部通风与结构柱网。"
+      content="双脊温室参数化三维交互演示：支持生姜与西洋参一键切换，3,392 袋黑色袋式栽培、可收放屋面外膜/遮阳网/防虫网、顶部通风与 9 组汇报级相机机位。"
     />
-    <title>双脊温室 · 袋式生姜三维数字化演示</title>
+    <title>双脊温室 · 生姜 / 西洋参袋栽三维汇报演示</title>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=film-layer-1" />
+    <link rel="stylesheet" href="styles.css?v=multi-crop-3" />
   </head>
   <body>
     <div class="app-shell">
@@ -25,7 +25,7 @@
             <path d="M4 39h39" />
           </svg>
           <div>
-            <div class="brand-kicker">PARAMETRIC AGRICULTURE / 02 · BAGGED GINGER</div>
+            <div class="brand-kicker" id="brand-kicker">PARAMETRIC AGRICULTURE / BAGGED GINGER & GINSENG</div>
             <h1>双脊温室</h1>
           </div>
         </div>
@@ -35,6 +35,10 @@
           <span>13 榀 · 26 根中柱</span>
         </div>
         <div class="top-actions">
+          <div class="crop-switcher" role="group" aria-label="一键切换作物">
+            <button id="btn-crop-ginger" class="crop-pill active" type="button" data-crop="ginger">生姜</button>
+            <button id="btn-crop-ginseng" class="crop-pill" type="button" data-crop="ginseng">西洋参</button>
+          </div>
           <button id="btn-tour" class="icon-button active" type="button" aria-pressed="true">
             <span class="tour-dot"></span>
             自动导览
@@ -58,9 +62,9 @@
           <section class="control-group sun-control">
             <div class="control-label">
               <span>太阳时</span>
-              <output id="sun-value">14:30</output>
+              <output id="sun-value">11:12</output>
             </div>
-            <input id="sun-hour" class="range" type="range" min="0" max="24" value="14.5" step="0.1" />
+            <input id="sun-hour" class="range" type="range" min="0" max="24" value="11.2" step="0.1" />
             <div class="range-scale"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
           </section>
 
@@ -79,9 +83,9 @@
           <section class="control-group">
             <div class="control-label">
               <span>屋面遮阳网展开</span>
-              <output id="shade-value">100%</output>
+              <output id="shade-value">45%</output>
             </div>
-            <input id="shade-level" class="range range-gold" type="range" min="0" max="100" value="100" />
+            <input id="shade-level" class="range range-gold" type="range" min="0" max="100" value="45" />
             <div class="control-meta">
               <span>滚轴向中脊收拢</span>
               <span class="material-key shade-key"></span>
@@ -202,9 +206,9 @@
               <span class="online-dot">ONLINE</span>
             </div>
             <div class="status-row"><span>屋面外膜</span><strong id="film-status">透明膜 · 100%</strong></div>
-            <div class="status-row"><span>屋面覆盖</span><strong id="roof-status">细密网 · 100%</strong></div>
+            <div class="status-row"><span>屋面覆盖</span><strong id="roof-status">细密网 · 45%</strong></div>
             <div class="status-row"><span>四周围护</span><strong id="insect-status">防虫网 · 100%</strong></div>
-            <div class="status-row"><span>袋式栽培</span><strong>生姜 · 3,392 袋</strong></div>
+            <div class="status-row"><span>袋式栽培</span><strong id="crop-status">生姜 · 3,392 袋</strong></div>
             <div class="status-row"><span>内部落水管</span><strong class="muted">已移除</strong></div>
           </section>
         </aside>
@@ -226,20 +230,24 @@
           <div class="dock-divider"></div>
 
           <div class="dock-block view-block">
-            <span class="dock-label">相机机位 / CAMERA VIEWS</span>
+            <span class="dock-label">汇报机位 / PRESENTATION VIEWS</span>
             <div class="camera-buttons">
-              <button class="camera-button active" type="button" data-view="0"><b>1</b>整体</button>
-              <button class="camera-button" type="button" data-view="1"><b>2</b>双脊</button>
-              <button class="camera-button" type="button" data-view="2"><b>3</b>通风</button>
-              <button class="camera-button" type="button" data-view="3"><b>4</b>柱网</button>
-              <button class="camera-button" type="button" data-view="4"><b>5</b>围护网</button>
-              <button class="camera-button" type="button" data-view="5"><b>6</b>俯视</button>
+              <button class="camera-button active" type="button" data-view="0"><b>1</b>整体全景</button>
+              <button class="camera-button" type="button" data-view="1"><b>2</b>正立面</button>
+              <button class="camera-button" type="button" data-view="2"><b>3</b>双脊通风</button>
+              <button class="camera-button" type="button" data-view="3"><b>4</b>中央走廊</button>
+              <button class="camera-button" type="button" data-view="4"><b>5</b>作业巡检</button>
+              <button class="camera-button" type="button" data-view="5"><b>6</b>单株特写</button>
+              <button class="camera-button" type="button" data-view="6"><b>7</b>内景纵览</button>
+              <button class="camera-button" type="button" data-view="7"><b>8</b>侧廊细节</button>
+              <button class="camera-button" type="button" data-view="8"><b>9</b>规划俯视</button>
             </div>
           </div>
 
           <div class="dock-divider"></div>
 
           <div class="dock-block action-block">
+            <button id="btn-quick-crop" class="utility-button crop-toggle-btn" type="button" title="快捷键 G 一键切换生姜/西洋参">切西洋参</button>
             <button id="btn-labels" class="utility-button active" type="button">标注 ON</button>
             <button id="btn-reset" class="utility-button" type="button">重置</button>
           </div>
@@ -271,7 +279,8 @@
         <span class="section-code">SHORTCUTS / GUIDE</span>
         <h2>交互说明</h2>
         <div class="help-grid">
-          <span><b>1–6</b>切换机位</span>
+          <span><b>1–9</b>切换汇报机位</span>
+          <span><b>G</b>一键切换生姜/西洋参</span>
           <span><b>S</b>实景模式</span>
           <span><b>C</b>剖切模式</span>
           <span><b>E</b>拆解模式</span>
@@ -306,6 +315,6 @@
         }
       }
     </script>
-    <script type="module" src="./app.js?v=bagged-ginger-1"></script>
+    <script type="module" src="./app.js?v=multi-crop-3"></script>
   </body>
 </html>

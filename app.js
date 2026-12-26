@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 document.documentElement.dataset.appStage = "module-loaded";
 
@@ -13,28 +14,53 @@ const errorText = document.querySelector("#error-text");
 const labelsRoot = document.querySelector("#labels");
 
 const state = {
-  hour: 14.5,
+  hour: 11.2,
   film: 100,
-  shade: 100,
+  shade: 45,
   insect: 100,
   vent: 35,
   filmVisible: true,
   roofVisible: true,
   insectVisible: true,
   structureVisible: true,
+  crop: "ginger",
   mode: "solid",
   labels: true,
   tour: true,
   cameraIndex: 0,
 };
 
+const cropMeta = {
+  ginger: {
+    label: "生姜",
+    kicker: "PARAMETRIC AGRICULTURE / BAGGED GINGER",
+    status: "生姜 · 3,392 袋",
+    toggleLabel: "切西洋参",
+    lod0Tris: 2372,
+    lod1Tris: 156,
+    lod2Tris: 38,
+  },
+  ginseng: {
+    label: "西洋参",
+    kicker: "PARAMETRIC AGRICULTURE / BAGGED AMERICAN GINSENG",
+    status: "西洋参 · 3,392 袋",
+    toggleLabel: "切生姜",
+    lod0Tris: 730,
+    lod1Tris: 110,
+    lod2Tris: 30,
+  },
+};
+
 const cameraViews = [
-  { name: "整体", position: new THREE.Vector3(46, 22, 35), target: new THREE.Vector3(0, 2.4, 0) },
-  { name: "双脊", position: new THREE.Vector3(26, 11, 21), target: new THREE.Vector3(0, 4.1, 0) },
-  { name: "通风", position: new THREE.Vector3(16, 8.8, 14.5), target: new THREE.Vector3(0, 4.3, -0.5) },
-  { name: "柱网", position: new THREE.Vector3(-18.5, 2.45, 0), target: new THREE.Vector3(8.5, 2.1, 0) },
-  { name: "围护网", position: new THREE.Vector3(17, 4.8, -15.5), target: new THREE.Vector3(0, 2.15, -4.5) },
-  { name: "俯视", position: new THREE.Vector3(0.01, 46, 0.01), target: new THREE.Vector3(0, 0, 0) },
+  { name: "整体全景", position: new THREE.Vector3(38, 17.5, 29), target: new THREE.Vector3(0, 2.2, 0) },
+  { name: "正立面", position: new THREE.Vector3(33, 5.2, 11.5), target: new THREE.Vector3(0, 2.3, 0) },
+  { name: "双脊通风", position: new THREE.Vector3(18.5, 9.6, 15.5), target: new THREE.Vector3(0, 4.1, -0.4) },
+  { name: "中央走廊", position: new THREE.Vector3(-15.5, 1.95, 0), target: new THREE.Vector3(8.5, 1.35, 0) },
+  { name: "作业巡检", position: new THREE.Vector3(-5.0, 1.50, 1.38), target: new THREE.Vector3(2.8, 0.56, 3.95) },
+  { name: "单株特写", position: new THREE.Vector3(-1.85, 0.88, 0.30), target: new THREE.Vector3(-0.95, 0.44, 1.55) },
+  { name: "内景纵览", position: new THREE.Vector3(-14.2, 2.75, -1.65), target: new THREE.Vector3(9.5, 0.95, 2.6) },
+  { name: "侧廊细节", position: new THREE.Vector3(8.5, 1.45, -5.05), target: new THREE.Vector3(-4.0, 0.72, -5.05) },
+  { name: "规划俯视", position: new THREE.Vector3(0.01, 45, 0.01), target: new THREE.Vector3(0, 0, 0) },
 ];
 
 const renderer = new THREE.WebGLRenderer({
@@ -43,18 +69,62 @@ const renderer = new THREE.WebGLRenderer({
   alpha: false,
   powerPreference: "high-performance",
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.08;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.localClippingEnabled = true;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a2822);
-scene.fog = new THREE.FogExp2(0x1a2822, 0.0055);
+scene.background = new THREE.Color(0xc8dfec);
+scene.fog = new THREE.FogExp2(0xd5e4e8, 0.0022);
+
+// Build lightweight procedural daytime sky/ground IBL (PMREM) so galvanized steel,
+// translucent film, black PE bags, and waxy ginger leaves reflect crisp daylight naturally!
+function buildDaylightEnvironment() {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const envSky = new THREE.Mesh(
+    new THREE.SphereGeometry(20, 24, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vDir;
+        void main() {
+          float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 groundCol = vec3(0.30, 0.34, 0.28);
+          vec3 horizonCol = vec3(0.84, 0.90, 0.92);
+          vec3 zenithCol = vec3(0.42, 0.68, 0.92);
+          vec3 col = mix(groundCol, horizonCol, smoothstep(0.32, 0.52, h));
+          col = mix(col, zenithCol, smoothstep(0.50, 0.94, h));
+          float sunDot = max(dot(normalize(vDir), normalize(vec3(0.45, 0.78, -0.35))), 0.0);
+          col += vec3(1.0, 0.95, 0.84) * (pow(sunDot, 12.0) * 0.32 + pow(sunDot, 80.0) * 1.1);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    }),
+  );
+  envScene.add(envSky);
+  const envRT = pmrem.fromScene(envScene, 0.03);
+  pmrem.dispose();
+  envSky.geometry.dispose();
+  envSky.material.dispose();
+  return envRT.texture;
+}
+scene.environment = buildDaylightEnvironment();
+scene.environmentIntensity = 0.52;
 
 const skyUniforms = {
   uTopColor: { value: new THREE.Color(0x7faec8) },
@@ -140,34 +210,38 @@ window.__greenhouseDemo = {
 };
 document.documentElement.dataset.appStage = "controls-ready";
 
-const hemisphere = new THREE.HemisphereLight(0xabc7b9, 0x101511, 1.4);
+const hemisphere = new THREE.HemisphereLight(0xd4ecfa, 0x5c6852, 0.95);
 scene.add(hemisphere);
 
-const sun = new THREE.DirectionalLight(0xffe4b8, 3.3);
+const sun = new THREE.DirectionalLight(0xfff4dc, 2.35);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -38;
-sun.shadow.camera.right = 38;
-sun.shadow.camera.top = 28;
-sun.shadow.camera.bottom = -28;
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 100;
-sun.shadow.bias = -0.00035;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -28;
+sun.shadow.camera.right = 28;
+sun.shadow.camera.top = 22;
+sun.shadow.camera.bottom = -22;
+sun.shadow.camera.near = 2;
+sun.shadow.camera.far = 96;
+sun.shadow.bias = -0.0004;
 scene.add(sun);
 
-const rim = new THREE.DirectionalLight(0x70b9a6, 0.8);
-rim.position.set(-30, 15, 24);
+const rim = new THREE.DirectionalLight(0xbbe0ef, 0.55);
+rim.position.set(-28, 18, 26);
 scene.add(rim);
+
+const fillBounce = new THREE.DirectionalLight(0xffeed0, 0.28);
+fillBounce.position.set(16, 10, 32);
+scene.add(fillBounce);
 
 const moon = new THREE.DirectionalLight(0x9bbbd1, 0.0);
 moon.position.set(-24, 30, 18);
 scene.add(moon);
 
 const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(78, 96),
+  new THREE.CircleGeometry(78, 72),
   new THREE.MeshStandardMaterial({
-    color: 0x1d261e,
-    roughness: 0.96,
+    color: 0x74816e,
+    roughness: 0.95,
     metalness: 0.0,
   }),
 );
@@ -176,24 +250,51 @@ ground.position.y = -0.055;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const grid = new THREE.GridHelper(108, 54, 0x708175, 0x34473b);
+// Clean bright greenhouse interior weed-barrier ground mat & concrete central aisle
+const interiorFloor = new THREE.Mesh(
+  new THREE.PlaneGeometry(39.6, 17.2),
+  new THREE.MeshStandardMaterial({
+    color: 0x626860,
+    roughness: 0.94,
+    metalness: 0.0,
+  }),
+);
+interiorFloor.rotation.x = -Math.PI / 2;
+interiorFloor.position.y = -0.004;
+interiorFloor.receiveShadow = true;
+scene.add(interiorFloor);
+
+const mainAisle = new THREE.Mesh(
+  new THREE.PlaneGeometry(39.6, 2.25),
+  new THREE.MeshStandardMaterial({
+    color: 0xadb4aa,
+    roughness: 0.88,
+    metalness: 0.02,
+  }),
+);
+mainAisle.rotation.x = -Math.PI / 2;
+mainAisle.position.y = 0.001;
+mainAisle.receiveShadow = true;
+scene.add(mainAisle);
+
+const grid = new THREE.GridHelper(108, 54, 0x6f7f72, 0x8d9b8f);
 grid.position.y = 0.005;
 grid.material.transparent = true;
-grid.material.opacity = 0.33;
+grid.material.opacity = 0.22;
 scene.add(grid);
 
 for (const radius of [24, 31.5, 40]) {
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(radius, radius + 0.035, 128),
+    new THREE.RingGeometry(radius, radius + 0.035, 96),
     new THREE.MeshBasicMaterial({
-      color: radius === 24 ? 0x6b7a68 : 0x344036,
+      color: radius === 24 ? 0x8fa08e : 0xaab7aa,
       transparent: true,
-      opacity: radius === 24 ? 0.42 : 0.25,
+      opacity: radius === 24 ? 0.38 : 0.22,
       side: THREE.DoubleSide,
     }),
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.02;
+  ring.position.y = 0.018;
   scene.add(ring);
 }
 
@@ -356,19 +457,19 @@ function makeNetMaterial({ color, gridSize, lineWidth, lineOpacity, holeOpacity 
 }
 
 const shadeMaterial = makeNetMaterial({
-  color: 0x080a0a,
-  gridSize: 0.085,
-  lineWidth: 0.021,
-  lineOpacity: 0.985,
-  holeOpacity: 0.06,
+  color: 0x262d2b,
+  gridSize: 0.095,
+  lineWidth: 0.017,
+  lineOpacity: 0.66,
+  holeOpacity: 0.025,
 });
 
 const insectMaterial = makeNetMaterial({
-  color: 0xaeb2b1,
-  gridSize: 0.17,
-  lineWidth: 0.029,
-  lineOpacity: 0.93,
-  holeOpacity: 0.055,
+  color: 0xdbe3e1,
+  gridSize: 0.18,
+  lineWidth: 0.022,
+  lineOpacity: 0.56,
+  holeOpacity: 0.02,
 });
 
 function makeFilmMaterial({ color, opacity, sheen }) {
@@ -390,44 +491,44 @@ function makeFilmMaterial({ color, opacity, sheen }) {
 }
 
 const filmMaterial = makeFilmMaterial({
-  color: 0xa9cbc6,
-  opacity: 0.15,
-  sheen: 0.27,
+  color: 0xd8eeeb,
+  opacity: 0.085,
+  sheen: 0.22,
 });
 
 const roleMaterials = {
   structure: new THREE.MeshStandardMaterial({
-    color: 0x202725,
-    metalness: 0.78,
-    roughness: 0.3,
-  }),
-  foundation: new THREE.MeshStandardMaterial({
-    color: 0x5b5b51,
-    metalness: 0.05,
-    roughness: 0.9,
-  }),
-  drainage: new THREE.MeshStandardMaterial({
-    color: 0x939996,
+    color: 0x9faeb2,
     metalness: 0.72,
     roughness: 0.28,
   }),
+  foundation: new THREE.MeshStandardMaterial({
+    color: 0xaab0a8,
+    metalness: 0.04,
+    roughness: 0.86,
+  }),
+  drainage: new THREE.MeshStandardMaterial({
+    color: 0xc2cdd0,
+    metalness: 0.72,
+    roughness: 0.24,
+  }),
   door: new THREE.MeshStandardMaterial({
-    color: 0x26312e,
-    metalness: 0.55,
-    roughness: 0.38,
+    color: 0x586d75,
+    metalness: 0.48,
+    roughness: 0.34,
   }),
   crop: new THREE.MeshStandardMaterial({
-    color: 0x3e713b,
-    roughness: 0.9,
+    color: 0x457d3b,
+    roughness: 0.82,
   }),
   "soil-bed": new THREE.MeshStandardMaterial({
-    color: 0x3a281c,
-    roughness: 1,
+    color: 0x523927,
+    roughness: 0.94,
   }),
   detail: new THREE.MeshStandardMaterial({
-    color: 0x505854,
-    metalness: 0.35,
-    roughness: 0.52,
+    color: 0x889390,
+    metalness: 0.32,
+    roughness: 0.46,
   }),
 };
 
@@ -514,78 +615,378 @@ function loadGLTF(url, onProgress) {
 }
 
 /**
- * Draw all 3,392 bagged ginger plants with 45 instanced draw calls instead of
- * creating tens of thousands of individual scene nodes. The five template
- * meshes and exact Blender transforms are exported together with the project.
+ * Multi-Crop Pooled 3-Tier Spatial-Chunked LOD Instanced Planting Engine.
+ * Supports instant zero-lag switching between Ginger (生姜) and American Ginseng (西洋参),
+ * rendering all 3,392 grow bags in <= 12 instanced draw calls at silky smooth frame rates.
  */
-function addInstancedGingerPlanting(model, templateGltf, layout) {
-  const byVariant = Array.from({ length: 5 }, () => []);
+const cropSystems = {};
+let activeCropKey = "ginger";
+let sharedCropChunks = [];
+const _lodCamPos = new THREE.Vector3();
+const _lodCamDir = new THREE.Vector3();
+const _lodToChunk = new THREE.Vector3();
+const _lodLastCamPos = new THREE.Vector3(1e9, 1e9, 1e9);
+const _lodLastCamDir = new THREE.Vector3(0, 0, 0);
+
+function configureCropMaterial(material, tier = 0, cropKey = "ginger") {
+  const isFoliage = material.name.includes("foliage");
+  const isGinseng = cropKey === "ginseng";
+  if (isFoliage) {
+    if (tier >= 1) {
+      const lambert = new THREE.MeshLambertMaterial({
+        name: `${cropKey}_${material.name}_fast`,
+        map: material.map,
+        color: new THREE.Color(isGinseng ? 0xeef8d8 : 0xe0f2cc),
+        emissive: new THREE.Color(isGinseng ? 0x264414 : 0x1b330c),
+        emissiveIntensity: isGinseng ? 0.36 : 0.24,
+        alphaTest: 0.45,
+        transparent: false,
+        depthWrite: true,
+        side: THREE.DoubleSide,
+      });
+      if (lambert.map) lambert.map.anisotropy = 4;
+      return lambert;
+    }
+    material.alphaTest = 0.44;
+    material.transparent = false;
+    material.depthWrite = true;
+    material.side = THREE.DoubleSide;
+    material.color.setRGB(isGinseng ? 0.64 : 0.74, isGinseng ? 0.78 : 0.87, isGinseng ? 0.54 : 0.66);
+    material.roughness = isGinseng ? 0.56 : 0.48;
+    material.metalness = 0.0;
+    material.envMapIntensity = isGinseng ? 0.22 : 0.34;
+    if (material.map) {
+      material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    }
+    material.emissive = new THREE.Color(0x0a1804);
+    material.emissiveIntensity = 0.12;
+  } else {
+    if (tier >= 1) {
+      const lambert = new THREE.MeshLambertMaterial({
+        name: `${cropKey}_${material.name}_fast`,
+        map: material.map,
+        color: new THREE.Color(0xdad6ce),
+        transparent: false,
+        depthWrite: true,
+        side: THREE.FrontSide,
+      });
+      if (lambert.map) lambert.map.anisotropy = 4;
+      return lambert;
+    }
+    material.transparent = false;
+    material.depthWrite = true;
+    material.side = THREE.FrontSide;
+    material.color.setRGB(0.84, 0.82, 0.78);
+    material.roughness = isGinseng ? 0.78 : 0.86;
+    material.metalness = 0.0;
+    material.envMapIntensity = 0.36;
+    if (material.map) {
+      material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    }
+  }
+  material.needsUpdate = true;
+  return material;
+}
+
+function buildSharedCropChunks(layout) {
+  const NX = 16;
+  const NZ = 6;
+  const minX = -18.2;
+  const maxX = 18.2;
+  const minZ = -7.6;
+  const maxZ = 7.6;
+  const chunkBuckets = Array.from({ length: NX * NZ }, () => []);
+
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const scl = new THREE.Vector3();
+  const mat4 = new THREE.Matrix4();
+
+  function hash01(seed) {
+    const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+
+  const precomputed = layout.instances.map((placement) => {
+    const [origV, bx, by, yaw] = placement;
+    const tx = bx;
+    const tz = -by;
+    const seed = bx * 19.3 + by * 37.7 + origV * 7.1;
+    const hScale = 0.88 + hash01(seed) * 0.24;
+    const wScale = 0.90 + hash01(seed + 13.4) * 0.20;
+    pos.set(tx, 0, tz);
+    quat.setFromAxisAngle(yAxis, yaw);
+    scl.set(wScale, hScale, wScale);
+    mat4.compose(pos, quat, scl);
+    const tint = hash01(seed + 41.2);
+    const luma = 0.85 + hash01(seed + 79.5) * 0.25;
+    const fCol = new THREE.Color(
+      luma * (0.91 + tint * 0.15),
+      luma * (0.96 + (1 - tint) * 0.09),
+      luma * (0.86 + tint * 0.14),
+    );
+    const bLuma = 0.92 + hash01(seed + 53.1) * 0.14;
+    const bCol = new THREE.Color(bLuma, bLuma, bLuma);
+    return { origV, tx, tz, matrix: mat4.clone(), fCol, bCol };
+  });
+
+  precomputed.forEach((item) => {
+    const ix = Math.min(NX - 1, Math.max(0, Math.floor(((item.tx - minX) / (maxX - minX)) * NX)));
+    const iz = Math.min(NZ - 1, Math.max(0, Math.floor(((item.tz - minZ) / (maxZ - minZ)) * NZ)));
+    chunkBuckets[iz * NX + ix].push(item);
+  });
+
+  const chunks = [];
+  chunkBuckets.forEach((items, idx) => {
+    if (!items.length) return;
+    let cx = 0;
+    let cz = 0;
+    for (const it of items) {
+      cx += it.tx;
+      cz += it.tz;
+    }
+    cx /= items.length;
+    cz /= items.length;
+    chunks.push({
+      id: idx,
+      centerLocal: new THREE.Vector3(cx, 0.50, cz),
+      centerWorld: new THREE.Vector3(),
+      items,
+    });
+  });
+  return chunks;
+}
+
+function registerCropSystem(model, cropKey, templateGltf, totalBags) {
+  const templates = [
+    Array.from({ length: 5 }, () => []),
+    Array.from({ length: 3 }, () => []),
+    Array.from({ length: 2 }, () => []),
+  ];
+  const configuredMaterials = new Map();
+
   templateGltf.scene.updateMatrixWorld(true);
   templateGltf.scene.traverse((child) => {
     if (!child.isMesh) return;
+    const lod = Number(child.userData.lod ?? child.parent?.userData.lod ?? 0);
     const variant = Number(child.userData.variant ?? child.parent?.userData.variant ?? -1);
-    if (variant < 0 || variant >= byVariant.length) return;
-    byVariant[variant].push(child);
+    if (lod < 0 || lod > 2 || variant < 0 || variant >= templates[lod].length) return;
+    const matKey = `${cropKey}_${child.material.name}_t${lod >= 1 ? 1 : 0}`;
+    let mat = configuredMaterials.get(matKey);
+    if (!mat) {
+      mat = configureCropMaterial(child.material, lod >= 1 ? 1 : 0, cropKey);
+      configuredMaterials.set(matKey, mat);
+    }
+    templates[lod][variant].push({ geometry: child.geometry, material: mat, name: child.name });
   });
 
-  const counts = new Array(byVariant.length).fill(0);
-  for (const placement of layout.instances) counts[placement[0]] += 1;
+  const root = new THREE.Group();
+  root.name = `袋式种植区_${cropKey}`;
+  root.visible = cropKey === activeCropKey;
 
-  const plantingRoot = new THREE.Group();
-  plantingRoot.name = "袋式生姜_实例化种植区";
-  const position = new THREE.Vector3();
-  const quaternion = new THREE.Quaternion();
-  const yAxis = new THREE.Vector3(0, 1, 0);
-  const unitScale = new THREE.Vector3(1, 1, 1);
-  const matrix = new THREE.Matrix4();
-
-  for (let variant = 0; variant < byVariant.length; variant += 1) {
-    if (!byVariant[variant].length) continue;
-    const placements = layout.instances.filter((placement) => placement[0] === variant);
-    for (const source of byVariant[variant]) {
-      const material = source.material;
-      // The substrate uses a procedural Blender colour, so give its glTF
-      // fallback the approved dark moist-coir colour for real-time rendering.
-      if (material.name.includes("栽培基质")) {
-        material.color.setHex(0x3a2415);
-        material.roughness = 0.91;
-        material.metalness = 0;
-      }
-      const instanced = new THREE.InstancedMesh(source.geometry, material, placements.length);
-      instanced.name = `袋式生姜_模板${variant}_${source.name}`;
-      instanced.userData.viewer_role = "ginger-bags";
-      instanced.castShadow = false;
-      instanced.receiveShadow = true;
-      instanced.frustumCulled = false;
-
-      placements.forEach((placement, index) => {
-        const [, x, y, yaw] = placement;
-        // Blender (x,y,z-up) -> glTF/Three.js (x,z,-y); yaw stays positive about +Y.
-        position.set(x, 0, -y);
-        quaternion.setFromAxisAngle(yAxis, yaw);
-        matrix.compose(position, quaternion, unitScale);
-        instanced.setMatrixAt(index, matrix);
+  function makePooledLod(lod, variantCount, capacity) {
+    const variants = [];
+    for (let v = 0; v < variantCount; v += 1) {
+      const parts = templates[lod][v];
+      const meshes = parts.map((part) => {
+        const isFoliage = part.material.name.includes("foliage");
+        const im = new THREE.InstancedMesh(part.geometry, part.material, capacity);
+        im.name = `${cropKey}_pool_l${lod}_v${v}_${part.name}`;
+        im.userData.viewer_role = "ginger-bags";
+        im.userData.isFoliage = isFoliage;
+        im.castShadow = false;
+        im.receiveShadow = lod === 0;
+        im.frustumCulled = false;
+        im.count = 0;
+        root.add(im);
+        return im;
       });
-      instanced.instanceMatrix.needsUpdate = true;
-      instanced.computeBoundingSphere();
-      plantingRoot.add(instanced);
-      roleGroups["ginger-bags"].push(instanced);
+      variants.push(meshes);
+    }
+    return variants;
+  }
+
+  // Up to 2 variants per LOD -> <= 12 instanced draw calls per crop!
+  const pools = [
+    makePooledLod(0, 2, 160),
+    makePooledLod(1, 2, 460),
+    makePooledLod(2, 2, totalBags),
+  ];
+
+  model.add(root);
+  roleGroups["ginger-bags"].push(root);
+  cropSystems[cropKey] = {
+    key: cropKey,
+    root,
+    pools,
+    chunkStates: new Int8Array(sharedCropChunks.length).fill(-1),
+  };
+}
+
+function addInstancedCropPlantings(model, gingerGltf, ginsengGltf, layout) {
+  sharedCropChunks = buildSharedCropChunks(layout);
+  registerCropSystem(model, "ginger", gingerGltf, layout.instances.length);
+  registerCropSystem(model, "ginseng", ginsengGltf, layout.instances.length);
+
+  window.__gingerPlantingStats = {
+    crop: activeCropKey,
+    bags: layout.instances.length,
+    chunks: sharedCropChunks.length,
+    lods: 3,
+    availableCrops: Object.keys(cropSystems),
+  };
+  document.documentElement.dataset.gingerBags = String(layout.instances.length);
+  document.documentElement.dataset.gingerChunks = String(sharedCropChunks.length);
+  document.documentElement.dataset.activeCrop = activeCropKey;
+}
+
+function setActiveCrop(cropKey) {
+  if (!cropSystems[cropKey]) return;
+  activeCropKey = cropKey;
+  state.crop = cropKey;
+  for (const [key, sys] of Object.entries(cropSystems)) {
+    sys.root.visible = key === cropKey;
+  }
+  const meta = cropMeta[cropKey] || cropMeta.ginger;
+  const kicker = document.querySelector("#brand-kicker");
+  if (kicker) kicker.textContent = meta.kicker;
+  const cropStatus = document.querySelector("#crop-status");
+  if (cropStatus) cropStatus.textContent = meta.status;
+  const quickBtn = document.querySelector("#btn-quick-crop");
+  if (quickBtn) quickBtn.textContent = meta.toggleLabel;
+  document.querySelectorAll(".crop-pill").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.crop === cropKey);
+  });
+  document.documentElement.dataset.activeCrop = cropKey;
+  updateGingerLOD(true);
+}
+
+function updateGingerLOD(force = false) {
+  const sys = cropSystems[activeCropKey];
+  if (!sys || !sharedCropChunks.length) return;
+  _lodCamPos.copy(camera.position);
+  camera.getWorldDirection(_lodCamDir);
+  if (
+    !force &&
+    _lodCamPos.distanceToSquared(_lodLastCamPos) < 0.20 &&
+    _lodCamDir.dot(_lodLastCamDir) > 0.992
+  ) {
+    return;
+  }
+  _lodLastCamPos.copy(_lodCamPos);
+  _lodLastCamDir.copy(_lodCamDir);
+
+  const pools = sys.pools;
+  const states = sys.chunkStates;
+  const modelPos = modelRoot.children[0]?.position;
+  const distToGreenhouseBox = Math.max(
+    0,
+    Math.abs(_lodCamPos.x) - 20.5,
+    Math.abs(_lodCamPos.z) - 9.0,
+    _lodCamPos.y - 6.0,
+  );
+  const farOnly = distToGreenhouseBox > 8.0;
+
+  let changed = force;
+  let lod0Bags = 0;
+  let lod1Bags = 0;
+  let lod2Bags = 0;
+
+  if (farOnly) {
+    for (let i = 0; i < sharedCropChunks.length; i += 1) {
+      if (states[i] !== 2) {
+        states[i] = 2;
+        changed = true;
+      }
+      lod2Bags += sharedCropChunks[i].items.length;
+    }
+  } else {
+    const candidates = [];
+    for (let i = 0; i < sharedCropChunks.length; i += 1) {
+      const chunk = sharedCropChunks[i];
+      chunk.centerWorld.copy(chunk.centerLocal);
+      if (modelPos) chunk.centerWorld.add(modelPos);
+      _lodToChunk.subVectors(chunk.centerWorld, _lodCamPos);
+      const dist = _lodToChunk.length();
+      const dot = dist > 0.01 ? _lodToChunk.dot(_lodCamDir) / dist : 1.0;
+      const inFront = dot > 0.25 || dist < 3.2;
+      candidates.push({ index: i, chunk, dist, inFront });
+    }
+    candidates.sort((a, b) => a.dist - b.dist);
+
+    // American ginseng is ~3x lighter per plant (730 tris vs 2,372 tris), so allow slightly wider LOD0 radius for ginseng!
+    const isGinseng = activeCropKey === "ginseng";
+    const MAX_LOD0_BAGS = isGinseng ? 128 : 54;
+    const MAX_LOD1_BAGS = 340;
+    const LOD0_DIST = isGinseng ? 5.2 : 3.7;
+
+    for (const { index, chunk, dist, inFront } of candidates) {
+      let targetLod = 2;
+      if (inFront && dist < LOD0_DIST && lod0Bags + chunk.items.length <= MAX_LOD0_BAGS) {
+        targetLod = 0;
+      } else if (inFront && dist < 10.8 && lod1Bags + chunk.items.length <= MAX_LOD1_BAGS) {
+        targetLod = 1;
+      }
+      if (states[index] !== targetLod) {
+        states[index] = targetLod;
+        changed = true;
+      }
+      if (targetLod === 0) lod0Bags += chunk.items.length;
+      else if (targetLod === 1) lod1Bags += chunk.items.length;
+      else lod2Bags += chunk.items.length;
     }
   }
 
-  model.add(plantingRoot);
-  window.__gingerPlantingStats = {
-    bags: layout.instances.length,
-    variants: byVariant.length,
-    instancedDrawCalls: plantingRoot.children.length,
-    trianglesPerBag: 20954,
-  };
-  document.documentElement.dataset.gingerBags = String(layout.instances.length);
-  document.documentElement.dataset.gingerDrawCalls = String(plantingRoot.children.length);
+  if (changed) {
+    const cursors = [
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ];
+    for (let i = 0; i < sharedCropChunks.length; i += 1) {
+      const lod = states[i];
+      const lodPools = pools[lod];
+      const vCount = lodPools.length;
+      for (const item of sharedCropChunks[i].items) {
+        const v = item.origV % vCount;
+        const idx = cursors[lod][v];
+        const meshes = lodPools[v];
+        if (idx >= meshes[0].instanceMatrix.count) continue;
+        cursors[lod][v] = idx + 1;
+        for (const im of meshes) {
+          im.setMatrixAt(idx, item.matrix);
+          im.setColorAt(idx, im.userData.isFoliage ? item.fCol : item.bCol);
+        }
+      }
+    }
+    for (let lod = 0; lod < 3; lod += 1) {
+      for (let v = 0; v < pools[lod].length; v += 1) {
+        const cnt = cursors[lod][v];
+        for (const im of pools[lod][v]) {
+          im.count = cnt;
+          im.visible = cnt > 0;
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        }
+      }
+    }
+  }
+
+  const meta = cropMeta[activeCropKey] || cropMeta.ginger;
+  if (window.__gingerPlantingStats) {
+    window.__gingerPlantingStats.crop = activeCropKey;
+    window.__gingerPlantingStats.mode = farOnly ? "global-far" : "pooled-lod";
+    window.__gingerPlantingStats.activeLod0Bags = lod0Bags;
+    window.__gingerPlantingStats.activeLod1Bags = lod1Bags;
+    window.__gingerPlantingStats.activeLod2Bags = lod2Bags;
+    window.__gingerPlantingStats.estimatedRenderedTris =
+      lod0Bags * meta.lod0Tris + lod1Bags * meta.lod1Tris + lod2Bags * meta.lod2Tris;
+  }
 }
 
 const greenhousePromise = loadGLTF(
-  "./assets/double_ridge_greenhouse.glb?v=bagged-ginger-1",
+  "./assets/double_ridge_greenhouse.glb?v=multi-crop-3",
   (event) => {
     if (!event.total) return;
     const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
@@ -593,14 +994,15 @@ const greenhousePromise = loadGLTF(
     loadPercent.textContent = `${percent}%`;
   },
 );
-const gingerTemplatesPromise = loadGLTF("./assets/ginger_bag_templates.glb?v=bagged-ginger-1");
-const gingerLayoutPromise = fetch("./assets/ginger_bag_layout.json?v=bagged-ginger-1").then((response) => {
-  if (!response.ok) throw new Error(`Ginger layout request failed: ${response.status}`);
+const gingerTemplatesPromise = loadGLTF("./assets/ginger_bag_templates.glb?v=multi-crop-3");
+const ginsengTemplatesPromise = loadGLTF("./assets/ginseng_bag_templates.glb?v=multi-crop-3");
+const gingerLayoutPromise = fetch("./assets/ginger_bag_layout.json?v=multi-crop-3").then((response) => {
+  if (!response.ok) throw new Error(`Crop layout request failed: ${response.status}`);
   return response.json();
 });
 
-Promise.all([greenhousePromise, gingerTemplatesPromise, gingerLayoutPromise])
-  .then(([gltf, gingerGltf, layout]) => {
+Promise.all([greenhousePromise, gingerTemplatesPromise, ginsengTemplatesPromise, gingerLayoutPromise])
+  .then(([gltf, gingerGltf, ginsengGltf, layout]) => {
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const shadeNetSources = [];
@@ -639,12 +1041,51 @@ Promise.all([greenhousePromise, gingerTemplatesPromise, gingerLayoutPromise])
       applyImportedMaterial(netClone);
     }
 
+    // Merge static role meshes (structure: 105 meshes -> 1, foundation: 52 -> 1, drainage: 9 -> 1, door: 6 -> 1)
+    // to slash scene draw calls by ~170 per frame AND cut shadow-pass cost dramatically!
+    const mergeRoles = ["structure", "foundation", "drainage", "door"];
+    for (const role of mergeRoles) {
+      const list = roleGroups[role];
+      if (!list || list.length <= 1) continue;
+      const geoms = [];
+      const mat = list[0].material;
+      for (const m of list) {
+        m.updateWorldMatrix(true, false);
+        const cloned = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        cloned.applyMatrix4(m.matrixWorld);
+        // Keep only position + normal so mergeGeometries never rejects attribute mismatches
+        for (const attr of Object.keys(cloned.attributes)) {
+          if (attr !== "position" && attr !== "normal") cloned.deleteAttribute(attr);
+        }
+        geoms.push(cloned);
+      }
+      const mergedGeo = mergeGeometries(geoms, false);
+      geoms.forEach((g) => g.dispose());
+      if (!mergedGeo) continue;
+
+      for (const m of list) {
+        m.parent?.remove(m);
+        const idx = allAnimatedMeshes.indexOf(m);
+        if (idx !== -1) allAnimatedMeshes.splice(idx, 1);
+      }
+
+      const mergedMesh = new THREE.Mesh(mergedGeo, mat);
+      mergedMesh.name = `merged_${role}`;
+      mergedMesh.userData.viewer_role = role;
+      mergedMesh.userData.basePosition = new THREE.Vector3(0, 0, 0);
+      mergedMesh.castShadow = true;
+      mergedMesh.receiveShadow = true;
+      model.add(mergedMesh);
+      roleGroups[role] = [mergedMesh];
+      allAnimatedMeshes.push(mergedMesh);
+    }
+
     const initialBox = new THREE.Box3().setFromObject(model);
     const center = initialBox.getCenter(new THREE.Vector3());
     model.position.x -= center.x;
     model.position.z -= center.z;
     model.position.y -= initialBox.min.y;
-    addInstancedGingerPlanting(model, gingerGltf, layout);
+    addInstancedCropPlantings(model, gingerGltf, ginsengGltf, layout);
     modelRoot.add(model);
 
     buildAirflow();
@@ -654,6 +1095,7 @@ Promise.all([greenhousePromise, gingerTemplatesPromise, gingerLayoutPromise])
     buildLabels();
     updateNetVisuals();
     setCameraView(0, true);
+    setActiveCrop(state.crop);
     updateSunVisual();
     updateChart();
     loadingScreen.classList.add("hidden");
@@ -762,6 +1204,7 @@ function updateLabels() {
 }
 
 function updateNetVisuals() {
+  renderer.shadowMap.needsUpdate = true;
   const filmLevel = state.filmVisible ? state.film / 100 : 0;
   const roofLevel = state.roofVisible ? state.shade / 100 : 0;
   const roofCenterLevel = THREE.MathUtils.clamp(roofLevel / 0.12, 0, 1);
@@ -770,18 +1213,18 @@ function updateNetVisuals() {
     material.uniforms.uCoverage.value = filmLevel;
   }
   for (const material of roofMaterialInstances) {
-    material.uniforms.uOpacity.value = 0.985;
-    material.uniforms.uHoleOpacity.value = 0.06;
+    material.uniforms.uOpacity.value = 0.66;
+    material.uniforms.uHoleOpacity.value = 0.025;
     material.uniforms.uCoverage.value = roofLevel;
   }
   for (const material of roofCenterMaterialInstances) {
-    material.uniforms.uOpacity.value = 0.985;
-    material.uniforms.uHoleOpacity.value = 0.06;
+    material.uniforms.uOpacity.value = 0.66;
+    material.uniforms.uHoleOpacity.value = 0.025;
     material.uniforms.uCoverage.value = roofCenterLevel;
   }
   for (const material of insectMaterialInstances) {
-    material.uniforms.uOpacity.value = 0.93;
-    material.uniforms.uHoleOpacity.value = 0.055;
+    material.uniforms.uOpacity.value = 0.56;
+    material.uniforms.uHoleOpacity.value = 0.02;
     material.uniforms.uCoverage.value = insectLevel;
   }
 
@@ -909,6 +1352,7 @@ function applyMode(mode) {
 
 function updateExplodedPositions(delta) {
   const blend = 1 - Math.exp(-delta * 5.2);
+  let moved = false;
   for (const mesh of allAnimatedMeshes) {
     const role = mesh.userData.viewer_role;
     const offset =
@@ -919,10 +1363,15 @@ function updateExplodedPositions(delta) {
             ? 2.1
             : 0
         : 0;
-    const target = mesh.userData.basePosition.clone();
-    target.y += offset;
-    mesh.position.lerp(target, blend);
+    const targetY = mesh.userData.basePosition.y + offset;
+    if (Math.abs(mesh.position.y - targetY) > 0.001) {
+      mesh.position.y += (targetY - mesh.position.y) * blend;
+      moved = true;
+    } else {
+      mesh.position.y = targetY;
+    }
   }
+  if (moved) renderer.shadowMap.needsUpdate = true;
 }
 
 const cameraTween = {
@@ -978,46 +1427,48 @@ function updateSunVisual() {
     -0.34,
   ).normalize();
   sun.position.copy(sunDirection).multiplyScalar(62);
-  sun.intensity = 0.04 + daylight * 4.15;
+  sun.intensity = 0.08 + daylight * 2.45;
   sun.color
-    .set(0xfff3d4)
-    .lerp(new THREE.Color(0xffa75d), twilight * 0.72);
+    .set(0xfff5e0)
+    .lerp(new THREE.Color(0xffb56e), twilight * 0.65);
 
   moon.position.copy(sunDirection).multiplyScalar(-46);
   moon.position.y = Math.max(8, moon.position.y);
-  moon.intensity = nightAmount * 0.62;
-  hemisphere.color.set(0x8db7d0).lerp(new THREE.Color(0x4f6681), nightAmount * 0.7);
-  hemisphere.groundColor.set(daylight > 0.45 ? 0x46503c : 0x1b2222);
-  hemisphere.intensity = 0.58 + daylight * 1.72;
-  rim.intensity = 0.18 + nightAmount * 0.62;
-  stars.material.opacity = 0.025 + nightAmount * 0.72;
-  renderer.toneMappingExposure = 0.84 + daylight * 0.34;
+  moon.intensity = nightAmount * 0.68;
+  hemisphere.color.set(0xd2ebfa).lerp(new THREE.Color(0x567090), nightAmount * 0.68);
+  hemisphere.groundColor.set(daylight > 0.45 ? 0x5d6a54 : 0x222c2b);
+  hemisphere.intensity = 0.42 + daylight * 0.68;
+  rim.intensity = 0.22 + daylight * 0.42 + nightAmount * 0.36;
+  fillBounce.intensity = 0.08 + daylight * 0.28;
+  scene.environmentIntensity = 0.16 + daylight * 0.44;
+  stars.material.opacity = 0.02 + nightAmount * 0.72;
+  renderer.toneMappingExposure = 0.86 + daylight * 0.24;
 
-  const skyTopDay = new THREE.Color(0x76adcb);
-  const skyTopNight = new THREE.Color(0x071326);
-  const horizonDay = new THREE.Color(0xd5e2db);
-  const horizonNight = new THREE.Color(0x14253a);
-  const groundDay = new THREE.Color(0x6f7d68);
-  const groundNight = new THREE.Color(0x0a1214);
-  const sunset = new THREE.Color(0xe69a63);
+  const skyTopDay = new THREE.Color(0x76b8e0);
+  const skyTopNight = new THREE.Color(0x0c1b33);
+  const horizonDay = new THREE.Color(0xdcece6);
+  const horizonNight = new THREE.Color(0x1b3048);
+  const groundDay = new THREE.Color(0x889982);
+  const groundNight = new THREE.Color(0x131d20);
+  const sunset = new THREE.Color(0xeda76d);
 
   skyUniforms.uTopColor.value.copy(skyTopNight).lerp(skyTopDay, daylight);
   skyUniforms.uHorizonColor.value
     .copy(horizonNight)
     .lerp(horizonDay, daylight)
-    .lerp(sunset, twilight * 0.52);
+    .lerp(sunset, twilight * 0.48);
   skyUniforms.uGroundColor.value.copy(groundNight).lerp(groundDay, daylight);
   skyUniforms.uSunColor.value
-    .set(0xfff0cf)
-    .lerp(sunset, twilight * 0.8);
+    .set(0xfff4da)
+    .lerp(sunset, twilight * 0.72);
   skyUniforms.uSunDirection.value.copy(sunDirection);
   skyUniforms.uDaylight.value = daylight;
 
-  const background = skyUniforms.uHorizonColor.value.clone().multiplyScalar(0.78);
+  const background = skyUniforms.uHorizonColor.value.clone().multiplyScalar(0.90);
   scene.background.copy(background);
   scene.fog.color.copy(background);
   const wash = document.querySelector(".ambient-wash");
-  if (wash) wash.style.opacity = String(0.2 + nightAmount * 0.58);
+  if (wash) wash.style.opacity = String(0.06 + nightAmount * 0.48);
 
   const hours = Math.floor(state.hour);
   const minutes = Math.round((state.hour - hours) * 60);
@@ -1026,6 +1477,7 @@ function updateSunVisual() {
   document.querySelector("#weather-symbol").textContent =
     daylight > 0.5 ? "DAY" : elevation > -0.16 ? "DUSK" : "NIGHT";
   document.documentElement.style.setProperty("--sun-daylight", daylight.toFixed(3));
+  renderer.shadowMap.needsUpdate = true;
   updateEnvironmentNumbers();
 }
 
@@ -1139,6 +1591,16 @@ document.querySelectorAll(".camera-button").forEach((button) => {
   button.addEventListener("click", () => setCameraView(Number(button.dataset.view)));
 });
 
+document.querySelectorAll(".crop-pill").forEach((button) => {
+  button.addEventListener("click", () => {
+    setActiveCrop(button.dataset.crop);
+  });
+});
+
+document.querySelector("#btn-quick-crop")?.addEventListener("click", () => {
+  setActiveCrop(activeCropKey === "ginger" ? "ginseng" : "ginger");
+});
+
 document.querySelectorAll(".layer-row").forEach((button) => {
   button.addEventListener("click", () => {
     const layer = button.dataset.layer;
@@ -1174,9 +1636,9 @@ document.querySelector("#btn-labels").addEventListener("click", () => {
 document.querySelector("#btn-reset").addEventListener("click", resetAll);
 
 function resetAll() {
-  state.hour = 14.5;
+  state.hour = 11.2;
   state.film = 100;
-  state.shade = 100;
+  state.shade = 45;
   state.insect = 100;
   state.vent = 35;
   state.filmVisible = true;
@@ -1204,6 +1666,7 @@ function resetAll() {
   labelButton.classList.add("active");
   labelButton.textContent = "标注 ON";
   applyMode("solid");
+  setActiveCrop("ginger");
   syncTourButton();
   setCameraView(0);
   updateVentVisuals();
@@ -1249,7 +1712,10 @@ window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) {
     return;
   }
-  if (/^[1-6]$/.test(event.key)) setCameraView(Number(event.key) - 1);
+  if (/^[1-9]$/.test(event.key)) setCameraView(Number(event.key) - 1);
+  if (event.key.toLowerCase() === "g") {
+    setActiveCrop(activeCropKey === "ginger" ? "ginseng" : "ginger");
+  }
   if (event.key.toLowerCase() === "s") applyMode("solid");
   if (event.key.toLowerCase() === "c") applyMode("cutaway");
   if (event.key.toLowerCase() === "e") applyMode("exploded");
@@ -1264,12 +1730,13 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-let tourTimer = 0;
 let autoTourElapsed = 0;
+let fpsFrameCount = 0;
+let fpsSampleStart = performance.now();
 const clock = new THREE.Clock();
 
 function animate() {
@@ -1278,7 +1745,8 @@ function animate() {
   const elapsed = clock.elapsedTime;
 
   if (state.tour) {
-    state.hour = (state.hour + delta * 0.11) % 24;
+    state.hour = (state.hour + delta * 0.08) % 24;
+    if (state.hour < 7.5 || state.hour > 17.5) state.hour = 8.5;
     document.querySelector("#sun-hour").value = state.hour.toFixed(1);
     setRangeFill(document.querySelector("#sun-hour"));
     updateSunVisual();
@@ -1294,7 +1762,19 @@ function animate() {
   updateExplodedPositions(delta);
   updateAirflow(elapsed);
   controls.update();
+  updateGingerLOD(false);
   renderer.render(scene, camera);
+
+  fpsFrameCount += 1;
+  if (now - fpsSampleStart >= 500) {
+    const fps = (fpsFrameCount * 1000) / (now - fpsSampleStart);
+    document.documentElement.dataset.fps = fps.toFixed(1);
+    document.documentElement.dataset.drawCalls = String(renderer.info.render.calls);
+    document.documentElement.dataset.renderedTris = String(renderer.info.render.triangles);
+    fpsFrameCount = 0;
+    fpsSampleStart = now;
+  }
+
   syncCameraReadout();
   updateLabels();
   requestAnimationFrame(animate);
@@ -1306,6 +1786,9 @@ window.__greenhouseDemo = {
   renderer,
   scene,
   state,
+  setCameraView,
+  setActiveCrop,
+  updateGingerLOD,
 };
 
 syncTourButton();

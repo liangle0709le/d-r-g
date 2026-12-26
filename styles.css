@@ -87,8 +87,8 @@ input:focus-visible {
 
 .ambient-wash {
   background:
-    radial-gradient(circle at 52% 45%, transparent 22%, rgba(4, 8, 6, 0.08) 60%, rgba(4, 8, 6, 0.46) 100%),
-    linear-gradient(180deg, rgba(4, 8, 6, 0.14), transparent 20%, transparent 76%, rgba(4, 8, 6, 0.38));
+    radial-gradient(circle at 52% 45%, transparent 34%, rgba(12, 24, 18, 0.03) 68%, rgba(12, 24, 18, 0.16) 100%),
+    linear-gradient(180deg, rgba(12, 24, 18, 0.05), transparent 20%, transparent 80%, rgba(12, 24, 18, 0.14));
   transition: opacity 500ms ease;
 }
 
@@ -193,8 +193,45 @@ input:focus-visible {
 .top-actions {
   min-width: 260px;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.crop-switcher {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid rgba(35, 117, 98, 0.28);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 14px rgba(24, 38, 32, 0.08);
+  gap: 2px;
+}
+
+.crop-pill {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.crop-pill:hover {
+  color: var(--ink);
+  background: rgba(35, 117, 98, 0.08);
+}
+
+.crop-pill.active {
+  background: var(--mint);
+  color: #ffffff;
+  border-color: var(--mint);
 }
 
 .icon-button,
@@ -719,11 +756,11 @@ input:focus-visible {
   left: 50%;
   bottom: 20px;
   transform: translateX(-50%);
-  width: min(880px, calc(100% - 48px));
+  width: min(1140px, calc(100% - 36px));
   min-height: 70px;
   display: flex;
   align-items: stretch;
-  gap: 16px;
+  gap: 14px;
   padding: 11px 14px;
   border: 1px solid var(--line);
   background: var(--panel-strong);
@@ -764,12 +801,19 @@ input:focus-visible {
 .camera-buttons {
   display: flex;
   gap: 3px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.camera-buttons::-webkit-scrollbar {
+  display: none;
 }
 
 .mode-button,
 .camera-button {
   height: 30px;
-  padding: 0 10px;
+  padding: 0 9px;
   border: 1px solid transparent;
   background: transparent;
   color: rgba(25, 37, 31, 0.68);
@@ -820,6 +864,20 @@ input:focus-visible {
   border-color: rgba(35, 117, 98, 0.3);
   color: var(--mint);
   background: rgba(35, 117, 98, 0.08);
+}
+
+.crop-toggle-btn {
+  border-color: rgba(35, 117, 98, 0.36);
+  color: var(--mint);
+  background: rgba(35, 117, 98, 0.09);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.crop-toggle-btn:hover {
+  border-color: var(--mint);
+  background: var(--mint);
+  color: #ffffff;
 }
 
 .scene-labels {
