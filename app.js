@@ -824,25 +824,62 @@ function registerCropSystem(model, cropKey, templateGltf, totalBags) {
   };
 }
 
-function addInstancedCropPlantings(model, gingerGltf, ginsengGltf, layout) {
+function addInstancedCropPlantings(model, gingerGltf, layout) {
   sharedCropChunks = buildSharedCropChunks(layout);
   registerCropSystem(model, "ginger", gingerGltf, layout.instances.length);
-  registerCropSystem(model, "ginseng", ginsengGltf, layout.instances.length);
 
   window.__gingerPlantingStats = {
     crop: activeCropKey,
     bags: layout.instances.length,
     chunks: sharedCropChunks.length,
     lods: 3,
-    availableCrops: Object.keys(cropSystems),
+    availableCrops: ["ginger"],
   };
   document.documentElement.dataset.gingerBags = String(layout.instances.length);
   document.documentElement.dataset.gingerChunks = String(sharedCropChunks.length);
   document.documentElement.dataset.activeCrop = activeCropKey;
 }
 
+let loadedModelRef = null;
+let loadedTotalBags = 0;
+let ginsengLoadPromise = null;
+let pendingCropSwitch = null;
+
+function ensureGinsengLoaded() {
+  if (cropSystems.ginseng) return Promise.resolve(cropSystems.ginseng);
+  if (!ginsengLoadPromise) {
+    ginsengLoadPromise = loadGLTF("./assets/ginseng_bag_templates.glb?v=fast-4")
+      .then((ginsengGltf) => {
+        if (loadedModelRef && !cropSystems.ginseng) {
+          registerCropSystem(loadedModelRef, "ginseng", ginsengGltf, loadedTotalBags);
+          if (window.__gingerPlantingStats) {
+            window.__gingerPlantingStats.availableCrops = Object.keys(cropSystems);
+          }
+          if (pendingCropSwitch === "ginseng") {
+            pendingCropSwitch = null;
+            setActiveCrop("ginseng");
+          }
+        }
+        return cropSystems.ginseng;
+      })
+      .catch((err) => {
+        console.error("Failed to load ginseng templates:", err);
+        ginsengLoadPromise = null;
+      });
+  }
+  return ginsengLoadPromise;
+}
+
 function setActiveCrop(cropKey) {
+  if (cropKey === "ginseng" && !cropSystems.ginseng) {
+    pendingCropSwitch = "ginseng";
+    const quickBtn = document.querySelector("#btn-quick-crop");
+    if (quickBtn) quickBtn.textContent = "加载西洋参…";
+    ensureGinsengLoaded();
+    return;
+  }
   if (!cropSystems[cropKey]) return;
+  pendingCropSwitch = null;
   activeCropKey = cropKey;
   state.crop = cropKey;
   for (const [key, sys] of Object.entries(cropSystems)) {
@@ -985,24 +1022,39 @@ function updateGingerLOD(force = false) {
   }
 }
 
+// Track real combined progress across all 3 initial downloads (greenhouse + ginger + layout)
+const dlProgress = { gh: 0, ginger: 0, layout: 0 };
+function syncLoadProgress() {
+  const pct = Math.min(99, Math.round(dlProgress.gh * 52 + dlProgress.ginger * 38 + dlProgress.layout * 10));
+  loadProgress.style.width = `${pct}%`;
+  loadPercent.textContent = `${pct}%`;
+}
+
 const greenhousePromise = loadGLTF(
-  "./assets/double_ridge_greenhouse.glb?v=multi-crop-3",
+  "./assets/double_ridge_greenhouse.glb?v=fast-4",
   (event) => {
     if (!event.total) return;
-    const percent = Math.min(100, Math.round((event.loaded / event.total) * 100));
-    loadProgress.style.width = `${percent}%`;
-    loadPercent.textContent = `${percent}%`;
+    dlProgress.gh = Math.min(1, event.loaded / event.total);
+    syncLoadProgress();
   },
 );
-const gingerTemplatesPromise = loadGLTF("./assets/ginger_bag_templates.glb?v=multi-crop-3");
-const ginsengTemplatesPromise = loadGLTF("./assets/ginseng_bag_templates.glb?v=multi-crop-3");
-const gingerLayoutPromise = fetch("./assets/ginger_bag_layout.json?v=multi-crop-3").then((response) => {
+const gingerTemplatesPromise = loadGLTF(
+  "./assets/ginger_bag_templates.glb?v=fast-4",
+  (event) => {
+    if (!event.total) return;
+    dlProgress.ginger = Math.min(1, event.loaded / event.total);
+    syncLoadProgress();
+  },
+);
+const gingerLayoutPromise = fetch("./assets/ginger_bag_layout.json?v=fast-4").then((response) => {
   if (!response.ok) throw new Error(`Crop layout request failed: ${response.status}`);
+  dlProgress.layout = 1;
+  syncLoadProgress();
   return response.json();
 });
 
-Promise.all([greenhousePromise, gingerTemplatesPromise, ginsengTemplatesPromise, gingerLayoutPromise])
-  .then(([gltf, gingerGltf, ginsengGltf, layout]) => {
+Promise.all([greenhousePromise, gingerTemplatesPromise, gingerLayoutPromise])
+  .then(([gltf, gingerGltf, layout]) => {
     const model = gltf.scene;
     model.updateMatrixWorld(true);
     const shadeNetSources = [];
@@ -1085,7 +1137,9 @@ Promise.all([greenhousePromise, gingerTemplatesPromise, ginsengTemplatesPromise,
     model.position.x -= center.x;
     model.position.z -= center.z;
     model.position.y -= initialBox.min.y;
-    addInstancedCropPlantings(model, gingerGltf, ginsengGltf, layout);
+    loadedModelRef = model;
+    loadedTotalBags = layout.instances.length;
+    addInstancedCropPlantings(model, gingerGltf, layout);
     modelRoot.add(model);
 
     buildAirflow();
@@ -1098,8 +1152,13 @@ Promise.all([greenhousePromise, gingerTemplatesPromise, ginsengTemplatesPromise,
     setActiveCrop(state.crop);
     updateSunVisual();
     updateChart();
+    loadProgress.style.width = "100%";
+    loadPercent.textContent = "100%";
     loadingScreen.classList.add("hidden");
-    window.setTimeout(() => loadingScreen.remove(), 700);
+    window.setTimeout(() => loadingScreen.remove(), 450);
+
+    // Preload lightweight American ginseng GLB (266 KB) silently in the background right after first paint!
+    window.setTimeout(() => ensureGinsengLoaded(), 180);
   })
   .catch((error) => {
     console.error(error);
