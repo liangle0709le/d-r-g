@@ -848,7 +848,7 @@ let pendingCropSwitch = null;
 function ensureGinsengLoaded() {
   if (cropSystems.ginseng) return Promise.resolve(cropSystems.ginseng);
   if (!ginsengLoadPromise) {
-    ginsengLoadPromise = loadGLTF("./assets/ginseng_bag_templates.glb?v=fast-4")
+    ginsengLoadPromise = loadGLTF("./assets/ginseng_bag_templates.glb?v=arch-5")
       .then((ginsengGltf) => {
         if (loadedModelRef && !cropSystems.ginseng) {
           registerCropSystem(loadedModelRef, "ginseng", ginsengGltf, loadedTotalBags);
@@ -1031,7 +1031,7 @@ function syncLoadProgress() {
 }
 
 const greenhousePromise = loadGLTF(
-  "./assets/double_ridge_greenhouse.glb?v=fast-4",
+  "./assets/double_ridge_greenhouse.glb?v=arch-5",
   (event) => {
     if (!event.total) return;
     dlProgress.gh = Math.min(1, event.loaded / event.total);
@@ -1039,14 +1039,14 @@ const greenhousePromise = loadGLTF(
   },
 );
 const gingerTemplatesPromise = loadGLTF(
-  "./assets/ginger_bag_templates.glb?v=fast-4",
+  "./assets/ginger_bag_templates.glb?v=arch-5",
   (event) => {
     if (!event.total) return;
     dlProgress.ginger = Math.min(1, event.loaded / event.total);
     syncLoadProgress();
   },
 );
-const gingerLayoutPromise = fetch("./assets/ginger_bag_layout.json?v=fast-4").then((response) => {
+const gingerLayoutPromise = fetch("./assets/ginger_bag_layout.json?v=arch-5").then((response) => {
   if (!response.ok) throw new Error(`Crop layout request failed: ${response.status}`);
   dlProgress.layout = 1;
   syncLoadProgress();
@@ -1179,10 +1179,10 @@ function buildAirflow() {
     pathXs.forEach((x, index) => {
       const path = new THREE.CatmullRomCurve3([
         new THREE.Vector3(x, 0.8, zSign * 8.1),
-        new THREE.Vector3(x, 1.6, zSign * 5.2),
-        new THREE.Vector3(x, 2.5, zSign * 2.1),
-        new THREE.Vector3(x, 3.9, zSign * 0.78),
-        new THREE.Vector3(x, 4.8, zSign * 0.72),
+        new THREE.Vector3(x, 2.0, zSign * 5.2),
+        new THREE.Vector3(x, 3.0, zSign * 2.1),
+        new THREE.Vector3(x, 4.25, zSign * 0.78),
+        new THREE.Vector3(x, 4.95, zSign * 0.72),
       ]);
       path.userData = { phase: (rowIndex * 4 + index) * 0.08 };
       airflowPaths.push(path);
@@ -1224,12 +1224,12 @@ function updateAirflow(elapsed) {
 }
 
 const labelData = [
-  { text: "双脊高差 0.43 m", className: "", position: new THREE.Vector3(0, 5.3, 0.2) },
-  { text: "通长顶部通风", className: "", position: new THREE.Vector3(4.5, 4.25, -0.8) },
+  { text: "圆弧拱顶 · 矢高 500 mm", className: "", position: new THREE.Vector3(0, 5.68, 0.18) },
+  { text: "通长顶部通风", className: "", position: new THREE.Vector3(4.5, 4.45, -0.82) },
   { text: "两列 × 13 根中柱", className: "", position: new THREE.Vector3(-3.5, 2.9, -0.9) },
   { text: "四周大孔防虫网", className: "mint", position: new THREE.Vector3(8.5, 1.3, -8.4) },
-  { text: "可收放外层透明膜", className: "film", position: new THREE.Vector3(-10, 3.55, 4.6) },
-  { text: "屋面细密遮阳网", className: "", position: new THREE.Vector3(9.5, 3.3, -4.8) },
+  { text: "可收放圆弧透明外膜", className: "film", position: new THREE.Vector3(-10, 3.95, 4.5) },
+  { text: "圆弧屋面细密遮阳网", className: "", position: new THREE.Vector3(9.5, 3.78, -4.6) },
 ];
 const labels = [];
 
@@ -1332,8 +1332,23 @@ function updateVentVisuals() {
   }
 }
 
+// Exact circular arch geometry matching Blender side_arch_z (f = 500 mm, R = 17.5725 m)
+const ARCH_R = 17.572512;
+const ARCH_ZC = 0.032746;
+const ARCH_YC = -13.557867;
+const ARCH_Y_MIN = 1.70;
+const ARCH_Y_MAX = 4.00;
+
 function roofSurfaceY(z) {
-  return 1.72 + (8.75 - Math.abs(z)) * Math.tan(THREE.MathUtils.degToRad(16));
+  const az = THREE.MathUtils.clamp(Math.abs(z), 0.75, 8.75);
+  const dz = az - ARCH_ZC;
+  return ARCH_YC + Math.sqrt(Math.max(1e-6, ARCH_R * ARCH_R - dz * dz));
+}
+
+function roofArchZFromY(y) {
+  const cy = THREE.MathUtils.clamp(y, ARCH_Y_MIN, ARCH_Y_MAX);
+  const dy = cy - ARCH_YC;
+  return THREE.MathUtils.clamp(ARCH_ZC + Math.sqrt(Math.max(1e-6, ARCH_R * ARCH_R - dy * dy)), 0.76, 8.72);
 }
 
 function makeRoller(length, radius, color, axis, { metalness = 0.68, roughness = 0.34 } = {}) {
@@ -1372,11 +1387,17 @@ function updateRollerPositions() {
   const filmProgress = state.filmVisible ? state.film / 100 : 0;
   const roofProgress = state.roofVisible ? state.shade / 100 : 0;
   const insectProgress = state.insectVisible ? state.insect / 100 : 0;
-  const roofEdge = 0.78 + roofProgress * 7.78;
-  const filmEdge = 0.74 + filmProgress * 7.94;
   const exploded = state.mode === "exploded";
-  const roofY = roofSurfaceY(roofEdge) + 0.035 + (exploded ? 4.5 : 0);
-  const filmY = roofSurfaceY(filmEdge) + 0.155 + (exploded ? 4.5 : 0);
+
+  // Match the exact shader vertical clipping height deployedMinY = mix(maxY, minY, coverage)
+  // and solve the circular arch equation for |z| so rollers stay glued to the curved film/net edge!
+  const roofClipY = THREE.MathUtils.lerp(ARCH_Y_MAX, ARCH_Y_MIN, roofProgress);
+  const filmClipY = THREE.MathUtils.lerp(ARCH_Y_MAX, ARCH_Y_MIN, filmProgress);
+  const roofEdge = roofArchZFromY(roofClipY);
+  const filmEdge = roofArchZFromY(filmClipY);
+  const roofY = roofClipY + 0.035 + (exploded ? 4.5 : 0);
+  const filmY = filmClipY + 0.165 + (exploded ? 4.5 : 0);
+
   rollerSet.roofSouth.position.set(0, roofY, -roofEdge);
   rollerSet.roofNorth.position.set(0, roofY, roofEdge);
   rollerSet.filmSouth.position.set(0, filmY, -filmEdge);
